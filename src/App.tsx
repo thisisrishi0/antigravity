@@ -286,12 +286,17 @@ export function App() {
             project={project}
             currentTime={state.currentTime}
             isPlaying={state.isPlaying}
+            activeTool={state.activeTool}
             selection={state.selection}
             mediaCache={mediaCache}
             onSelectOverlay={(id) =>
               store.setSelection(id ? { type: 'overlay', id } : { type: null, id: null })
             }
             onUpdateOverlay={store.updateOverlay}
+            onDuplicateOverlay={store.duplicateOverlay}
+            onDeleteOverlay={store.deleteOverlay}
+            onUpdateClip={store.updateClip}
+            onTogglePlay={togglePlay}
             onAddMedia={() => triggerMediaPicker(false)}
             onEditTextOverlay={(id) => {
               store.setSelection({ type: 'overlay', id })
