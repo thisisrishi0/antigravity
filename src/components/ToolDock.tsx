@@ -5,11 +5,13 @@ import {
   Check,
   Copy,
   FlipHorizontal2,
+  LayoutTemplate,
   Maximize2,
   Mic,
   Minimize2,
   Music,
   Palette,
+  PanelTop,
   Plus,
   Ratio,
   RotateCcw,
@@ -31,12 +33,16 @@ import {
   ASPECT_RATIOS,
   BACKGROUND_COLORS,
   BUILTIN_AUDIO_TRACKS,
+  CAM_CORNER_PRESETS,
+  DEFAULT_STREAM_LAYOUT,
   DEFAULT_TEXT_STYLE,
   FILTER_PRESETS,
   FONT_OPTIONS,
+  HOOK_BAR_TEMPLATES,
   SPEED_PRESETS,
   STICKER_BADGES,
   STICKER_EMOJIS,
+  STREAM_LAYOUT_OPTIONS,
   TEXT_ANIMATIONS,
   TEXT_COLORS,
   TEXT_STYLE_PRESETS,
@@ -50,6 +56,7 @@ import type {
   OverlayItem,
   Project,
   SelectionState,
+  StreamLayoutConfig,
   TransitionConfig,
   VideoClip,
 } from '../types/editor'
@@ -68,6 +75,8 @@ interface ToolDockProps {
   transitionTargetId: string | null
   onSetTool: (tool: ActiveTool) => void
   onSplit: () => void
+  onTrimIn: () => void
+  onTrimOut: () => void
   onAddMedia: () => void
   onUpdateClip: (id: string, patch: Partial<VideoClip>, recordHistory?: boolean) => void
   onDuplicateClip: (id: string) => void
@@ -76,6 +85,7 @@ interface ToolDockProps {
   onApplyFilterToAll: (filterId: string) => void
   onApplyAdjustmentsToAll: (adj: ColorAdjustments) => void
   onResetAdjustments: (clipId: string) => void
+  onApplyLayoutToAll: (layout: StreamLayoutConfig) => void
   onSetTransition: (clipId: string, tr: TransitionConfig) => void
   onSetAspectRatio: (ratio: AspectRatioId) => void
   onSetBackgroundColor: (color: string) => void
@@ -98,6 +108,8 @@ export function ToolDock(props: ToolDockProps) {
     transitionTargetId,
     onSetTool,
     onSplit,
+    onTrimIn,
+    onTrimOut,
     onAddMedia,
     onUpdateClip,
     onDuplicateClip,
@@ -106,6 +118,7 @@ export function ToolDock(props: ToolDockProps) {
     onApplyFilterToAll,
     onApplyAdjustmentsToAll,
     onResetAdjustments,
+    onApplyLayoutToAll,
     onSetTransition,
     onSetAspectRatio,
     onSetBackgroundColor,
@@ -295,6 +308,15 @@ export function ToolDock(props: ToolDockProps) {
         {audioFileInput}
         <nav className="root-toolbar no-scrollbar" aria-label="Editor tools">
           <button
+            id="tool-layout"
+            type="button"
+            className="tool-tab-btn"
+            onClick={() => onSetTool('layout')}
+          >
+            <LayoutTemplate size={20} />
+            <span>Layout</span>
+          </button>
+          <button
             id="tool-edit"
             type="button"
             className="tool-tab-btn"
@@ -374,12 +396,30 @@ export function ToolDock(props: ToolDockProps) {
     )
   }
 
+  const currentLayout: StreamLayoutConfig = selectedClip?.streamLayout || DEFAULT_STREAM_LAYOUT
+  const patchLayout = (patch: Partial<StreamLayoutConfig>, recordHistory = true) => {
+    if (!selectedClip) return
+    onUpdateClip(
+      selectedClip.id,
+      {
+        streamLayout: {
+          ...currentLayout,
+          ...patch,
+          camCrop: patch.camCrop ? { ...patch.camCrop } : { ...currentLayout.camCrop },
+          gameCrop: patch.gameCrop ? { ...patch.gameCrop } : { ...currentLayout.gameCrop },
+        },
+      },
+      recordHistory
+    )
+  }
+
   return (
     <div className="tooldock-container">
       {audioFileInput}
       <div className="tool-subpanel">
         <div className="subpanel-header">
           <div className="subpanel-title">
+            {activeTool === 'layout' && '9:16 Stream Layout'}
             {activeTool === 'edit' && 'Clip Edit'}
             {activeTool === 'audio' && 'Audio & Voiceover'}
             {activeTool === 'text' && 'Text & Captions'}
@@ -400,6 +440,236 @@ export function ToolDock(props: ToolDockProps) {
         </div>
 
         <div className="subpanel-body no-scrollbar">
+          {/* 9:16 STREAMER LAYOUT PANEL */}
+          {activeTool === 'layout' && (
+            <>
+              {!selectedClip ? (
+                <div style={{ fontSize: 13, color: 'var(--text-secondary)', textAlign: 'center', padding: 10 }}>
+                  Add a stream VOD clip to choose a 9:16 layout.
+                </div>
+              ) : (
+                <>
+                  <div className="layout-mode-grid">
+                    {STREAM_LAYOUT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        id={`layout-mode-${opt.id}`}
+                        type="button"
+                        className={`action-chip ${currentLayout.mode === opt.id ? 'active' : ''}`}
+                        onClick={() => patchLayout({ mode: opt.id })}
+                      >
+                        <span style={{ fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' }}>{opt.label}</span>
+                        <span style={{ fontSize: 9, opacity: 0.78, whiteSpace: 'nowrap' }}>{opt.sublabel}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {(currentLayout.mode === 'split-stack' || currentLayout.mode === 'pip') && (
+                    <>
+                      <div>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 5 }}>
+                          Facecam Source Corner
+                        </div>
+                        <div className="action-strip no-scrollbar">
+                          {CAM_CORNER_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              className="pill-btn"
+                              onClick={() => patchLayout({ camCrop: { ...preset.crop } })}
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {currentLayout.mode === 'split-stack' && (
+                        <div className="slider-row">
+                          <div className="slider-meta">
+                            <span className="slider-label">Top Cam Height</span>
+                            <span className="slider-value">{Math.round(currentLayout.splitRatio * 100)}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            className="studio-slider"
+                            min={0.25}
+                            max={0.54}
+                            step={0.01}
+                            value={currentLayout.splitRatio}
+                            onChange={(e) => patchLayout({ splitRatio: parseFloat(e.target.value) }, false)}
+                          />
+                        </div>
+                      )}
+
+                      {currentLayout.mode === 'pip' && (
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            className={`pill-btn ${currentLayout.pipCorner === 'top-left' ? 'active' : ''}`}
+                            onClick={() => patchLayout({ pipCorner: 'top-left' })}
+                          >
+                            Top Left
+                          </button>
+                          <button
+                            type="button"
+                            className={`pill-btn ${currentLayout.pipCorner === 'top-right' ? 'active' : ''}`}
+                            onClick={() => patchLayout({ pipCorner: 'top-right' })}
+                          >
+                            Top Right
+                          </button>
+                        </div>
+                      )}
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <div className="slider-row">
+                          <div className="slider-meta">
+                            <span className="slider-label">Cam Zoom</span>
+                            <span className="slider-value">{currentLayout.camCrop.zoom.toFixed(1)}x</span>
+                          </div>
+                          <input
+                            type="range"
+                            className="studio-slider"
+                            min={1.1}
+                            max={4.5}
+                            step={0.05}
+                            value={currentLayout.camCrop.zoom}
+                            onChange={(e) =>
+                              patchLayout({ camCrop: { ...currentLayout.camCrop, zoom: parseFloat(e.target.value) } }, false)
+                            }
+                          />
+                        </div>
+                        <div className="slider-row">
+                          <div className="slider-meta">
+                            <span className="slider-label">Cam X</span>
+                            <span className="slider-value">{Math.round(currentLayout.camCrop.x * 100)}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            className="studio-slider"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            value={currentLayout.camCrop.x}
+                            onChange={(e) =>
+                              patchLayout({ camCrop: { ...currentLayout.camCrop, x: parseFloat(e.target.value) } }, false)
+                            }
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <div className="slider-row">
+                          <div className="slider-meta">
+                            <span className="slider-label">Cam Y</span>
+                            <span className="slider-value">{Math.round(currentLayout.camCrop.y * 100)}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            className="studio-slider"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            value={currentLayout.camCrop.y}
+                            onChange={(e) =>
+                              patchLayout({ camCrop: { ...currentLayout.camCrop, y: parseFloat(e.target.value) } }, false)
+                            }
+                          />
+                        </div>
+                        <div className="slider-row">
+                          <div className="slider-meta">
+                            <span className="slider-label">Game Pan X</span>
+                            <span className="slider-value">{Math.round(currentLayout.gameCrop.x * 100)}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            className="studio-slider"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            value={currentLayout.gameCrop.x}
+                            onChange={(e) =>
+                              patchLayout({ gameCrop: { ...currentLayout.gameCrop, x: parseFloat(e.target.value) } }, false)
+                            }
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 5 }}>
+                          {currentLayout.mode === 'pip' ? 'Cam Border Color' : 'Divider Line Color'}
+                        </div>
+                        <div className="color-row no-scrollbar">
+                          <button
+                            type="button"
+                            className={`color-dot none ${currentLayout.dividerColor === 'transparent' ? 'active' : ''}`}
+                            onClick={() => patchLayout({ dividerColor: 'transparent' })}
+                          />
+                          {['#00d4e6', '#ffffff', '#fb7185', '#fde047', '#4ade80', '#000000'].map((col) => (
+                            <button
+                              key={col}
+                              type="button"
+                              className={`color-dot ${currentLayout.dividerColor === col ? 'active' : ''}`}
+                              style={{ background: col }}
+                              onClick={() => patchLayout({ dividerColor: col })}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {(currentLayout.mode === 'blur-bg' || currentLayout.mode === 'single') && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <div className="slider-row">
+                        <div className="slider-meta">
+                          <span className="slider-label">Focus X</span>
+                          <span className="slider-value">{Math.round(currentLayout.gameCrop.x * 100)}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          className="studio-slider"
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          value={currentLayout.gameCrop.x}
+                          onChange={(e) =>
+                            patchLayout({ gameCrop: { ...currentLayout.gameCrop, x: parseFloat(e.target.value) } }, false)
+                          }
+                        />
+                      </div>
+                      <div className="slider-row">
+                        <div className="slider-meta">
+                          <span className="slider-label">Zoom</span>
+                          <span className="slider-value">{currentLayout.gameCrop.zoom.toFixed(1)}x</span>
+                        </div>
+                        <input
+                          type="range"
+                          className="studio-slider"
+                          min={1}
+                          max={2.4}
+                          step={0.05}
+                          value={currentLayout.gameCrop.zoom}
+                          onChange={(e) =>
+                            patchLayout({ gameCrop: { ...currentLayout.gameCrop, zoom: parseFloat(e.target.value) } }, false)
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="pill-btn outline-accent"
+                    onClick={() => onApplyLayoutToAll(currentLayout)}
+                  >
+                    Apply layout to all clips
+                  </button>
+                </>
+              )}
+            </>
+          )}
+
           {/* EDIT PANEL */}
           {activeTool === 'edit' && (
             <>
@@ -441,6 +711,14 @@ export function ToolDock(props: ToolDockProps) {
                       <button type="button" className="action-chip" onClick={onSplit}>
                         <Scissors size={16} />
                         <span>Split</span>
+                      </button>
+                      <button type="button" className="action-chip" onClick={onTrimIn}>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 15, fontWeight: 800 }}>[</span>
+                        <span>Trim In</span>
+                      </button>
+                      <button type="button" className="action-chip" onClick={onTrimOut}>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 15, fontWeight: 800 }}>]</span>
+                        <span>Trim Out</span>
                       </button>
                       <button
                         type="button"
@@ -715,7 +993,7 @@ export function ToolDock(props: ToolDockProps) {
           {/* TEXT PANEL */}
           {activeTool === 'text' && (
             <>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <div className="action-strip no-scrollbar">
                 <button
                   type="button"
                   className="pill-btn active"
@@ -723,6 +1001,30 @@ export function ToolDock(props: ToolDockProps) {
                 >
                   <Plus size={14} />
                   <span>Add Text</span>
+                </button>
+                <button
+                  type="button"
+                  className="pill-btn outline-accent"
+                  onClick={() => {
+                    const preset = TEXT_STYLE_PRESETS.find((p) => p.id === 'cyan-pill') || TEXT_STYLE_PRESETS[0]
+                    onAddOverlay({
+                      id: uid('ovr'),
+                      kind: 'text',
+                      startTime: 0,
+                      duration: Math.max(3, project.clips.reduce((acc, c) => acc + (c.trimEnd - c.trimStart) / c.speed, 0)),
+                      x: 0.5,
+                      y: 0.38,
+                      scale: 0.88,
+                      rotation: 0,
+                      opacity: 1,
+                      text: HOOK_BAR_TEMPLATES[0],
+                      textStyle: { ...preset.style, fontSize: 44 },
+                      animation: 'pop',
+                    })
+                  }}
+                >
+                  <PanelTop size={14} />
+                  <span>Hook Bar</span>
                 </button>
                 {selectedOverlay?.kind === 'text' && (
                   <>
@@ -746,6 +1048,21 @@ export function ToolDock(props: ToolDockProps) {
                   </>
                 )}
               </div>
+
+              {selectedOverlay?.kind === 'text' && (
+                <div className="action-strip no-scrollbar">
+                  {HOOK_BAR_TEMPLATES.map((hook) => (
+                    <button
+                      key={hook}
+                      type="button"
+                      className="pill-btn"
+                      onClick={() => onUpdateOverlay(selectedOverlay.id, { text: hook })}
+                    >
+                      {hook}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {selectedOverlay?.kind === 'text' ? (
                 <>

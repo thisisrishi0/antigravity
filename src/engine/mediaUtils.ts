@@ -1,11 +1,13 @@
 import {
   DEFAULT_ADJUSTMENTS,
+  DEFAULT_STREAM_LAYOUT,
   TEXT_STYLE_PRESETS,
 } from '../data/presets'
 import type {
   AudioClip,
   ComputedClipSpan,
   Project,
+  StreamLayoutMode,
   VideoClip,
 } from '../types/editor'
 
@@ -181,13 +183,23 @@ async function generateImageThumbnail(src: string): Promise<string> {
 /**
  * Reads an image or video File from iPhone Photos / Files into a VideoClip.
  */
-export async function importMediaFile(file: File): Promise<VideoClip> {
+export async function importMediaFile(
+  file: File,
+  defaultLayoutMode?: StreamLayoutMode
+): Promise<VideoClip> {
   const isImage = file.type.startsWith('image/')
   const src = URL.createObjectURL(file)
   const cleanName = file.name.replace(/\.[^/.]+$/, '') || (isImage ? 'Photo' : 'Clip')
 
   if (isImage) {
+    const { isLandscape } = await new Promise<{ isLandscape: boolean }>((resolve) => {
+      const img = new Image()
+      img.onload = () => resolve({ isLandscape: img.naturalWidth > img.naturalHeight * 1.15 })
+      img.onerror = () => resolve({ isLandscape: false })
+      img.src = src
+    })
     const thumb = await generateImageThumbnail(src)
+    const mode: StreamLayoutMode = defaultLayoutMode || (isLandscape ? 'split-stack' : 'single')
     return {
       id: uid('clip'),
       mediaType: 'image',
@@ -209,39 +221,46 @@ export async function importMediaFile(file: File): Promise<VideoClip> {
       kenBurns: true,
       fadeIn: 0,
       fadeOut: 0,
+      isLandscape,
+      streamLayout: {
+        ...DEFAULT_STREAM_LAYOUT,
+        mode,
+      },
     }
   }
 
   // Video file
-  const duration = await new Promise<number>((resolve) => {
+  const meta = await new Promise<{ duration: number; isLandscape: boolean }>((resolve) => {
     const video = document.createElement('video')
     video.preload = 'metadata'
     video.muted = true
     video.playsInline = true
-    const timeout = window.setTimeout(() => resolve(5), 5000)
+    const timeout = window.setTimeout(() => resolve({ duration: 5, isLandscape: false }), 5000)
     video.onloadedmetadata = () => {
       clearTimeout(timeout)
       const d = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 5
+      const isLand = video.videoWidth > 0 && video.videoHeight > 0 && video.videoWidth > video.videoHeight * 1.15
       video.src = ''
-      resolve(d)
+      resolve({ duration: d, isLandscape: isLand })
     }
     video.onerror = () => {
       clearTimeout(timeout)
-      resolve(5)
+      resolve({ duration: 5, isLandscape: false })
     }
     video.src = src
   })
 
-  const thumbs = await generateVideoThumbnails(src, duration, 7)
+  const thumbs = await generateVideoThumbnails(src, meta.duration, 7)
+  const mode: StreamLayoutMode = defaultLayoutMode || (meta.isLandscape ? 'split-stack' : 'single')
 
   return {
     id: uid('clip'),
     mediaType: 'video',
     name: cleanName,
     src,
-    sourceDuration: duration,
+    sourceDuration: meta.duration,
     trimStart: 0,
-    trimEnd: duration,
+    trimEnd: meta.duration,
     speed: 1,
     volume: 1,
     muted: false,
@@ -254,6 +273,11 @@ export async function importMediaFile(file: File): Promise<VideoClip> {
     thumbnails: thumbs,
     fadeIn: 0,
     fadeOut: 0,
+    isLandscape: meta.isLandscape,
+    streamLayout: {
+      ...DEFAULT_STREAM_LAYOUT,
+      mode,
+    },
   }
 }
 
@@ -465,155 +489,319 @@ export function generateSynthAudioClip(
 }
 
 /**
- * Generates high-resolution cinematic gradient artwork scenes as real data URLs
- * so the demo project works 100% offline with zero CORS issues on export.
+ * Generates high-resolution 16:9 horizontal livestream frames (top-left streamer webcam
+ * + widescreen gameplay scene & HUD) so the demo project showcases 9:16 Stacked
+ * Cam+Game, Blur BG, PiP, and Full Fill layouts 100% offline with zero CORS issues.
  */
 function renderDemoSceneDataUrl(sceneIndex: number): { full: string; thumb: string } {
-  const w = 720
-  const h = 1280
+  const w = 1280
+  const h = 720
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
   const ctx = canvas.getContext('2d')!
 
-  const palettes = [
-    { bg1: '#07141f', bg2: '#0c3b4f', glow1: '#00d4e6', glow2: '#f59e0b', accent: '#ffffff', tag: '01 · GOLDEN HOUR', title: 'CHASING LIGHT', sub: '24 FPS · 4K' },
-    { bg1: '#1a1114', bg2: '#4e211b', glow1: '#fb7185', glow2: '#fb923c', accent: '#fde047', tag: '02 · CITY RUSH', title: 'NIGHT MOTION', sub: 'CUT & FLOW' },
-    { bg1: '#081b19', bg2: '#0f4c45', glow1: '#2dd4bf', glow2: '#38bdf8', accent: '#f8fafc', tag: '03 · COASTLINE', title: 'OPEN HORIZON', sub: 'STEREO MIX' },
+  const scenes = [
+    {
+      sky1: '#07141f',
+      sky2: '#0f364b',
+      accent: '#00d4e6',
+      warm: '#fb923c',
+      hudLabel: 'MATCH POINT · 12-11',
+      killFeed: 'YOU  »  ACE  (HS)',
+      camBg1: '#111827',
+      camBg2: '#0b2f38',
+      camRim: '#00d4e6',
+      expression: 'focused' as const,
+      sub: 'ROUND 24',
+    },
+    {
+      sky1: '#160d18',
+      sky2: '#3f1e2e',
+      accent: '#fb7185',
+      warm: '#fde047',
+      hudLabel: '1V3 CLUTCH · 00:04',
+      killFeed: 'TRIPLE ELIMINATION',
+      camBg1: '#17111a',
+      camBg2: '#3b1525',
+      camRim: '#fb7185',
+      expression: 'hyped' as const,
+      sub: 'OVERTIME',
+    },
+    {
+      sky1: '#071915',
+      sky2: '#0f473e',
+      accent: '#2dd4bf',
+      warm: '#38bdf8',
+      hudLabel: 'VICTORY · 13-11',
+      killFeed: 'CLIP SAVED · GGWP',
+      camBg1: '#0c1816',
+      camBg2: '#0d3b33',
+      camRim: '#2dd4bf',
+      expression: 'win' as const,
+      sub: 'FINAL',
+    },
   ]
-  const p = palettes[sceneIndex % palettes.length]
+  const s = scenes[sceneIndex % scenes.length]
 
-  // Background gradient
-  const grad = ctx.createLinearGradient(0, 0, w, h)
-  grad.addColorStop(0, p.bg1)
-  grad.addColorStop(1, p.bg2)
-  ctx.fillStyle = grad
+  // --- WIDESCREEN GAMEPLAY BACKGROUND ---
+  const bg = ctx.createLinearGradient(0, 0, w, h)
+  bg.addColorStop(0, s.sky1)
+  bg.addColorStop(1, s.sky2)
+  ctx.fillStyle = bg
   ctx.fillRect(0, 0, w, h)
 
-  // Soft atmospheric light orbs
-  const orb1 = ctx.createRadialGradient(w * (0.28 + sceneIndex * 0.2), h * 0.3, 20, w * 0.35, h * 0.32, w * 0.85)
-  orb1.addColorStop(0, `${p.glow1}99`)
-  orb1.addColorStop(0.5, `${p.glow1}28`)
-  orb1.addColorStop(1, 'transparent')
-  ctx.fillStyle = orb1
-  ctx.fillRect(0, 0, w, h)
-
-  const orb2 = ctx.createRadialGradient(w * (0.76 - sceneIndex * 0.15), h * 0.68, 10, w * 0.72, h * 0.66, w * 0.78)
-  orb2.addColorStop(0, `${p.glow2}88`)
-  orb2.addColorStop(0.55, `${p.glow2}22`)
-  orb2.addColorStop(1, 'transparent')
-  ctx.fillStyle = orb2
-  ctx.fillRect(0, 0, w, h)
-
-  // Abstract cinematic silhouette shapes per scene
+  // Perspective arena floor grid
   ctx.save()
-  if (sceneIndex === 0) {
-    // Horizon sun + mountain ridge
+  ctx.strokeStyle = `${s.accent}2e`
+  ctx.lineWidth = 2
+  const horizonY = h * 0.48
+  for (let i = -8; i <= 8; i++) {
     ctx.beginPath()
-    ctx.arc(w * 0.5, h * 0.56, 150, 0, Math.PI * 2)
-    const sunGrad = ctx.createLinearGradient(0, h * 0.42, 0, h * 0.72)
-    sunGrad.addColorStop(0, '#fff7ed')
-    sunGrad.addColorStop(0.5, '#fb923c')
-    sunGrad.addColorStop(1, 'rgba(251,146,60,0.05)')
-    ctx.fillStyle = sunGrad
-    ctx.fill()
-
-    ctx.fillStyle = 'rgba(4, 14, 22, 0.78)'
-    ctx.beginPath()
-    ctx.moveTo(0, h)
-    ctx.lineTo(0, h * 0.62)
-    ctx.quadraticCurveTo(w * 0.25, h * 0.52, w * 0.5, h * 0.63)
-    ctx.quadraticCurveTo(w * 0.78, h * 0.72, w, h * 0.57)
-    ctx.lineTo(w, h)
-    ctx.closePath()
-    ctx.fill()
-  } else if (sceneIndex === 1) {
-    // Perspective city lights + streaks
-    for (let i = 0; i < 14; i++) {
-      const bx = (i / 14) * w
-      const bw = 38 + ((i * 19) % 36)
-      const bh = 220 + ((i * 97) % 340)
-      ctx.fillStyle = `rgba(12, 8, 12, ${0.48 + (i % 3) * 0.14})`
-      ctx.fillRect(bx, h - bh, bw, bh)
-      // warm windows
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.32)'
-      for (let wy = h - bh + 22; wy < h - 60; wy += 28) {
-        if ((i + wy) % 3 !== 0) {
-          ctx.fillRect(bx + 8, wy, bw - 16, 4)
-        }
-      }
-    }
-    // diagonal speed beam
-    ctx.strokeStyle = 'rgba(251, 113, 133, 0.45)'
-    ctx.lineWidth = 4
-    ctx.beginPath()
-    ctx.moveTo(-40, h * 0.72)
-    ctx.lineTo(w + 40, h * 0.42)
+    ctx.moveTo(w / 2 + i * 36, horizonY)
+    ctx.lineTo(w / 2 + i * 195, h)
     ctx.stroke()
-  } else {
-    // Minimal ocean waves
-    for (let l = 0; l < 5; l++) {
-      ctx.fillStyle = `rgba(3, 24, 26, ${0.28 + l * 0.14})`
-      ctx.beginPath()
-      const baseY = h * (0.56 + l * 0.08)
-      ctx.moveTo(0, h)
-      for (let x = 0; x <= w; x += 40) {
-        const y = baseY + Math.sin(x * 0.012 + l * 1.3) * 28
-        ctx.lineTo(x, y)
-      }
-      ctx.lineTo(w, h)
-      ctx.closePath()
-      ctx.fill()
-    }
+  }
+  for (let r = 0; r < 7; r++) {
+    const t = Math.pow(r / 6, 1.8)
+    const y = horizonY + t * (h - horizonY)
+    ctx.beginPath()
+    ctx.moveTo(0, y)
+    ctx.lineTo(w, y)
+    ctx.stroke()
   }
   ctx.restore()
 
-  // Subtle geometric editorial framing marks
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)'
-  ctx.lineWidth = 2
-  const pad = 42
-  const corner = 30
+  // Dramatic arena light glow
+  const glow = ctx.createRadialGradient(w * (0.56 + (sceneIndex - 1) * 0.08), horizonY, 20, w * 0.56, horizonY, 420)
+  glow.addColorStop(0, `${s.warm}88`)
+  glow.addColorStop(0.42, `${s.accent}44`)
+  glow.addColorStop(1, 'transparent')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, w, h)
+
+  // Architectural arena pillars / cover boxes
+  ctx.fillStyle = 'rgba(5, 10, 16, 0.72)'
+  ctx.fillRect(w * 0.36, horizonY - 120, 68, 220)
+  ctx.fillRect(w * 0.72, horizonY - 165, 92, 265)
+  ctx.fillRect(w * 0.22, horizonY + 10, 120, 160)
+
+  // Highlight edges on cover
+  ctx.strokeStyle = `${s.accent}66`
+  ctx.lineWidth = 3
+  ctx.strokeRect(w * 0.36, horizonY - 120, 68, 220)
+  ctx.strokeRect(w * 0.72, horizonY - 165, 92, 265)
+
+  // Glowing target silhouette in gameplay area
+  const tx = w * (0.52 + sceneIndex * 0.04)
+  const ty = horizonY - 14
+  ctx.fillStyle = `${s.warm}cc`
   ctx.beginPath()
-  // top-left
-  ctx.moveTo(pad, pad + corner); ctx.lineTo(pad, pad); ctx.lineTo(pad + corner, pad)
-  // top-right
-  ctx.moveTo(w - pad - corner, pad); ctx.lineTo(w - pad, pad); ctx.lineTo(w - pad, pad + corner)
-  // bottom-left
-  ctx.moveTo(pad, h - pad - corner); ctx.lineTo(pad, h - pad); ctx.lineTo(pad + corner, h - pad)
-  // bottom-right
-  ctx.moveTo(w - pad - corner, h - pad); ctx.lineTo(w - pad, h - pad); ctx.lineTo(w - pad, h - pad - corner)
+  ctx.arc(tx, ty - 28, 16, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillRect(tx - 14, ty - 10, 28, 52)
+
+  // Crisp center reticle / crosshair
+  ctx.save()
+  ctx.translate(w * 0.52, h * 0.5)
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.moveTo(-22, 0); ctx.lineTo(-8, 0)
+  ctx.moveTo(8, 0); ctx.lineTo(22, 0)
+  ctx.moveTo(0, -22); ctx.lineTo(0, -8)
+  ctx.moveTo(0, 8); ctx.lineTo(0, 22)
+  ctx.stroke()
+  ctx.fillStyle = s.accent
+  ctx.beginPath()
+  ctx.arc(0, 0, 3, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+
+  // Action tracer beam on hype frame
+  if (sceneIndex === 1) {
+    ctx.strokeStyle = '#fde047'
+    ctx.lineWidth = 4
+    ctx.beginPath()
+    ctx.moveTo(w * 0.76, h * 0.88)
+    ctx.lineTo(tx, ty - 16)
+    ctx.stroke()
+  }
+
+  // Stylized gameplay HUD: scoreboard bar positioned cleanly below stacked divider
+  ctx.fillStyle = 'rgba(7, 10, 14, 0.78)'
+  ctx.beginPath()
+  ctx.roundRect(w / 2 - 145, 92, 290, 44, 12)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '700 19px "Space Grotesk", Inter, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText(s.hudLabel, w / 2, 121)
+
+  // Killfeed badge (top right)
+  ctx.fillStyle = 'rgba(7, 10, 14, 0.76)'
+  ctx.beginPath()
+  ctx.roundRect(w - 300, 92, 272, 42, 10)
+  ctx.fill()
+  ctx.strokeStyle = s.accent
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.fillStyle = s.accent
+  ctx.font = '700 16px "JetBrains Mono", monospace'
+  ctx.textAlign = 'center'
+  ctx.fillText(s.killFeed, w - 164, 119)
+
+  // Bottom HUD health & ammo strip (clean non-overlapping spacing)
+  ctx.fillStyle = 'rgba(7, 10, 14, 0.8)'
+  ctx.beginPath()
+  ctx.roundRect(w / 2 - 210, h - 78, 420, 52, 14)
+  ctx.fill()
+  ctx.fillStyle = 'rgba(255,255,255,0.14)'
+  ctx.fillRect(w / 2 - 186, h - 56, 152, 10)
+  ctx.fillStyle = '#4ade80'
+  ctx.fillRect(w / 2 - 186, h - 56, sceneIndex === 1 ? 62 : 152, 10)
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '700 18px "JetBrains Mono", monospace'
+  ctx.textAlign = 'right'
+  ctx.fillText(sceneIndex === 1 ? '14 HP · 07/24' : '100 HP · 30/90', w / 2 + 186, h - 45)
+
+  // --- TOP-LEFT STREAMER WEBCAM BOX (cropped to Top Half in 9:16 Stacked!) ---
+  const camX = 24
+  const camY = 24
+  const camW = 360
+  const camH = 290
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(camX, camY, camW, camH, 16)
+  ctx.clip()
+
+  // Room + RGB LED wall glow behind streamer
+  const camGrad = ctx.createLinearGradient(camX, camY, camX + camW, camY + camH)
+  camGrad.addColorStop(0, s.camBg1)
+  camGrad.addColorStop(1, s.camBg2)
+  ctx.fillStyle = camGrad
+  ctx.fillRect(camX, camY, camW, camH)
+
+  const led = ctx.createRadialGradient(camX + camW * 0.78, camY + camH * 0.25, 10, camX + camW * 0.78, camY + camH * 0.25, 220)
+  led.addColorStop(0, `${s.camRim}99`)
+  led.addColorStop(1, 'transparent')
+  ctx.fillStyle = led
+  ctx.fillRect(camX, camY, camW, camH)
+
+  // Acoustic panels subtle grid
+  ctx.fillStyle = 'rgba(0,0,0,0.22)'
+  ctx.fillRect(camX + 26, camY + 34, 48, 48)
+  ctx.fillRect(camX + 82, camY + 34, 48, 48)
+  ctx.fillRect(camX + 26, camY + 90, 48, 48)
+
+  // Streamer chair backrest
+  ctx.fillStyle = '#0a0c10'
+  ctx.beginPath()
+  ctx.roundRect(camX + 94, camY + 116, 172, 185, 38)
+  ctx.fill()
+  ctx.strokeStyle = `${s.camRim}55`
+  ctx.lineWidth = 3
   ctx.stroke()
 
-  // Small crisp scene badge
-  ctx.fillStyle = 'rgba(255,255,255,0.78)'
-  ctx.font = '600 22px Inter, system-ui, sans-serif'
-  ctx.textAlign = 'left'
-  ctx.fillText(p.tag, pad + 18, pad + 42)
-  ctx.textAlign = 'right'
-  ctx.fillStyle = 'rgba(255,255,255,0.58)'
-  ctx.fillText(p.sub, w - pad - 18, pad + 42)
+  // Shoulders & hoodie
+  ctx.fillStyle = '#1e2433'
+  ctx.beginPath()
+  ctx.ellipse(camX + 180, camY + 292, 102, 74, 0, Math.PI, Math.PI * 2)
+  ctx.fill()
 
-  // Center subtle title watermark inside the plate
-  ctx.textAlign = 'center'
-  ctx.fillStyle = 'rgba(255,255,255,0.12)'
-  ctx.font = '700 84px "Space Grotesk", system-ui, sans-serif'
-  ctx.fillText(p.title.split(' ')[0], w / 2, h * 0.44)
+  // Head + skin tone
+  const headY = s.expression === 'hyped' ? camY + 144 : camY + 150
+  ctx.fillStyle = '#e8be9e'
+  ctx.beginPath()
+  ctx.arc(camX + 180, headY, 44, 0, Math.PI * 2)
+  ctx.fill()
 
-  // Delicate film grain dots
-  ctx.fillStyle = 'rgba(255,255,255,0.035)'
-  for (let i = 0; i < 650; i++) {
-    const gx = (Math.sin(i * 19.3 + sceneIndex) * 0.5 + 0.5) * w
-    const gy = (Math.cos(i * 47.7 + sceneIndex * 3) * 0.5 + 0.5) * h
-    ctx.fillRect(gx, gy, 2, 2)
+  // Hair / cap
+  ctx.fillStyle = '#12151c'
+  ctx.beginPath()
+  ctx.arc(camX + 180, headY - 12, 46, Math.PI, Math.PI * 2)
+  ctx.fill()
+
+  // Gaming headset
+  ctx.strokeStyle = s.camRim
+  ctx.lineWidth = 7
+  ctx.beginPath()
+  ctx.arc(camX + 180, headY - 4, 49, Math.PI * 1.04, Math.PI * 1.96)
+  ctx.stroke()
+  ctx.fillStyle = '#111827'
+  ctx.beginPath()
+  ctx.roundRect(camX + 124, headY - 16, 18, 38, 8)
+  ctx.roundRect(camX + 218, headY - 16, 18, 38, 8)
+  ctx.fill()
+
+  // Expressive eyes & mouth per clip moment
+  ctx.fillStyle = '#111827'
+  ctx.beginPath()
+  ctx.arc(camX + 164, headY + 2, 4.5, 0, Math.PI * 2)
+  ctx.arc(camX + 196, headY + 2, 4.5, 0, Math.PI * 2)
+  ctx.fill()
+  if (s.expression === 'hyped') {
+    ctx.fillStyle = '#7f1d1d'
+    ctx.beginPath()
+    ctx.ellipse(camX + 180, headY + 22, 14, 10, 0, 0, Math.PI * 2)
+    ctx.fill()
+  } else if (s.expression === 'win') {
+    ctx.strokeStyle = '#111827'
+    ctx.lineWidth = 3.5
+    ctx.beginPath()
+    ctx.arc(camX + 180, headY + 14, 14, 0.15 * Math.PI, 0.85 * Math.PI)
+    ctx.stroke()
+  } else {
+    ctx.strokeStyle = '#111827'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.moveTo(camX + 169, headY + 20)
+    ctx.lineTo(camX + 191, headY + 20)
+    ctx.stroke()
   }
+
+  // Boom mic arm
+  ctx.strokeStyle = '#090b0f'
+  ctx.lineWidth = 9
+  ctx.beginPath()
+  ctx.moveTo(camX + 24, camY + 266)
+  ctx.lineTo(camX + 132, camY + 212)
+  ctx.stroke()
+  ctx.fillStyle = '#1f2937'
+  ctx.beginPath()
+  ctx.roundRect(camX + 126, camY + 198, 22, 34, 10)
+  ctx.fill()
+
+  // Live pill inside webcam
+  ctx.fillStyle = '#ef4444'
+  ctx.beginPath()
+  ctx.roundRect(camX + 14, camY + 14, 74, 24, 999)
+  ctx.fill()
+  ctx.fillStyle = '#ffffff'
+  ctx.font = '800 12px Inter, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('● LIVE', camX + 51, camY + 30)
+
+  ctx.restore()
+
+  // Webcam outer border
+  ctx.strokeStyle = s.camRim
+  ctx.lineWidth = 4
+  ctx.beginPath()
+  ctx.roundRect(camX, camY, camW, camH, 16)
+  ctx.stroke()
 
   const full = canvas.toDataURL('image/jpeg', 0.88)
 
   const tc = document.createElement('canvas')
-  tc.width = 72
-  tc.height = 128
-  tc.getContext('2d')!.drawImage(canvas, 0, 0, 72, 128)
-  const thumb = tc.toDataURL('image/jpeg', 0.6)
+  tc.width = 128
+  tc.height = 72
+  tc.getContext('2d')!.drawImage(canvas, 0, 0, 128, 72)
+  const thumb = tc.toDataURL('image/jpeg', 0.62)
 
   return { full, thumb }
 }
@@ -623,55 +811,24 @@ export function createDemoProject(): Project {
   const s2 = renderDemoSceneDataUrl(1)
   const s3 = renderDemoSceneDataUrl(2)
 
+  const streamerLayout = {
+    ...DEFAULT_STREAM_LAYOUT,
+    mode: 'split-stack' as const,
+    splitRatio: 0.38,
+    dividerColor: '#00d4e6',
+    camCrop: { x: 0.16, y: 0.24, zoom: 2.35 },
+    gameCrop: { x: 0.56, y: 0.54, zoom: 1.05 },
+  }
+
   const clips: VideoClip[] = [
     {
       id: uid('clip'),
       mediaType: 'image',
-      name: 'Golden Hour',
+      name: 'Setup · 12-11',
       src: s1.full,
       sourceDuration: 30,
       trimStart: 0,
-      trimEnd: 3.2,
-      speed: 1,
-      volume: 1,
-      muted: true,
-      fitMode: 'cover',
-      rotation: 0,
-      flipH: false,
-      filterId: 'cinematic',
-      adjustments: { ...DEFAULT_ADJUSTMENTS },
-      transitionIn: { type: 'none', duration: 0.45 },
-      thumbnails: [s1.thumb, s1.thumb, s1.thumb],
-      kenBurns: true,
-    },
-    {
-      id: uid('clip'),
-      mediaType: 'image',
-      name: 'City Motion',
-      src: s2.full,
-      sourceDuration: 30,
-      trimStart: 0,
-      trimEnd: 3.0,
-      speed: 1,
-      volume: 1,
-      muted: true,
-      fitMode: 'cover',
-      rotation: 0,
-      flipH: false,
-      filterId: 'teal-orange',
-      adjustments: { ...DEFAULT_ADJUSTMENTS },
-      transitionIn: { type: 'zoom-in', duration: 0.55 },
-      thumbnails: [s2.thumb, s2.thumb, s2.thumb],
-      kenBurns: true,
-    },
-    {
-      id: uid('clip'),
-      mediaType: 'image',
-      name: 'Open Horizon',
-      src: s3.full,
-      sourceDuration: 30,
-      trimStart: 0,
-      trimEnd: 3.3,
+      trimEnd: 2.8,
       speed: 1,
       volume: 1,
       muted: true,
@@ -680,21 +837,67 @@ export function createDemoProject(): Project {
       flipH: false,
       filterId: 'vivid',
       adjustments: { ...DEFAULT_ADJUSTMENTS },
-      transitionIn: { type: 'dissolve', duration: 0.6 },
+      transitionIn: { type: 'none', duration: 0.4 },
+      thumbnails: [s1.thumb, s1.thumb, s1.thumb],
+      kenBurns: true,
+      isLandscape: true,
+      streamLayout: { ...streamerLayout },
+    },
+    {
+      id: uid('clip'),
+      mediaType: 'image',
+      name: '1v3 Clutch',
+      src: s2.full,
+      sourceDuration: 30,
+      trimStart: 0,
+      trimEnd: 3.1,
+      speed: 1,
+      volume: 1,
+      muted: true,
+      fitMode: 'cover',
+      rotation: 0,
+      flipH: false,
+      filterId: 'teal-orange',
+      adjustments: { ...DEFAULT_ADJUSTMENTS },
+      transitionIn: { type: 'zoom-in', duration: 0.35 },
+      thumbnails: [s2.thumb, s2.thumb, s2.thumb],
+      kenBurns: true,
+      isLandscape: true,
+      streamLayout: { ...streamerLayout, dividerColor: '#fb7185' },
+    },
+    {
+      id: uid('clip'),
+      mediaType: 'image',
+      name: 'Victory Reaction',
+      src: s3.full,
+      sourceDuration: 30,
+      trimStart: 0,
+      trimEnd: 2.9,
+      speed: 1,
+      volume: 1,
+      muted: true,
+      fitMode: 'cover',
+      rotation: 0,
+      flipH: false,
+      filterId: 'cinematic',
+      adjustments: { ...DEFAULT_ADJUSTMENTS },
+      transitionIn: { type: 'flash', duration: 0.3 },
       thumbnails: [s3.thumb, s3.thumb, s3.thumb],
       kenBurns: true,
+      isLandscape: true,
+      streamLayout: { ...streamerLayout, dividerColor: '#2dd4bf' },
     },
   ]
 
-  const audioClip = generateSynthAudioClip('Sunset Lo-Fi Beat', 9.5, 92, 'lofi', 0)
+  const audioClip = generateSynthAudioClip('Hype Stream Beat', 8.8, 128, 'trap', 0)
 
-  const posterStyle = TEXT_STYLE_PRESETS.find((p) => p.id === 'cyan-pill')!.style
-  const classicStyle = TEXT_STYLE_PRESETS.find((p) => p.id === 'classic')!.style
+  const cyanBox = TEXT_STYLE_PRESETS.find((p) => p.id === 'cyan-pill')!.style
+  const posterStyle = TEXT_STYLE_PRESETS.find((p) => p.id === 'poster')!.style
 
   const now = Date.now()
   return {
     id: uid('proj'),
-    name: 'Weekend Reel Demo',
+    name: '1v3 Clutch Clip',
     aspectRatio: '9:16',
     backgroundColor: '#000000',
     clips,
@@ -704,44 +907,44 @@ export function createDemoProject(): Project {
         id: uid('ovr'),
         kind: 'text',
         startTime: 0,
-        duration: 2.95,
+        duration: 8.8,
         x: 0.5,
-        y: 0.3,
-        scale: 1,
+        y: 0.38,
+        scale: 0.88,
         rotation: 0,
         opacity: 1,
-        text: 'TAP TO EDIT',
-        textStyle: { ...posterStyle },
+        text: 'WAIT FOR THE CLUTCH',
+        textStyle: { ...cyanBox, fontSize: 44 },
         animation: 'pop',
       },
       {
         id: uid('ovr'),
         kind: 'text',
-        startTime: 3.4,
-        duration: 2.6,
+        startTime: 2.9,
+        duration: 2.8,
         x: 0.5,
-        y: 0.72,
-        scale: 0.96,
+        y: 0.78,
+        scale: 0.94,
         rotation: 0,
         opacity: 1,
-        text: 'Trim · Split · Filters · Export',
-        textStyle: { ...classicStyle, fontSize: 44 },
-        animation: 'slide-up',
+        text: 'NO WAY HE HIT THAT',
+        textStyle: { ...posterStyle, fontSize: 70 },
+        animation: 'pop',
       },
       {
         id: uid('ovr'),
         kind: 'sticker',
-        startTime: 6.4,
-        duration: 2.9,
+        startTime: 6.0,
+        duration: 2.6,
         x: 0.5,
-        y: 0.5,
+        y: 0.76,
         scale: 1.05,
-        rotation: -4,
+        rotation: -3,
         opacity: 1,
-        stickerContent: 'NEW',
+        stickerContent: 'HOT 🔥',
         stickerStyle: 'badge',
-        stickerBg: '#00d4e6',
-        stickerFg: '#061216',
+        stickerBg: '#f97316',
+        stickerFg: '#ffffff',
         animation: 'pop',
       },
     ],

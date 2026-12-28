@@ -9,6 +9,7 @@ import type {
   Project,
   ProjectMeta,
   SelectionState,
+  StreamLayoutConfig,
   TransitionConfig,
   VideoClip,
 } from '../types/editor'
@@ -323,6 +324,61 @@ export function useEditorStore() {
     toast('Adjustments reset')
   }, [toast])
 
+  const applyLayoutToAll = useCallback((layout: StreamLayoutConfig) => {
+    dispatch({
+      type: 'UPDATE_PROJECT',
+      updater: (p) => ({
+        ...p,
+        clips: p.clips.map((c) => ({
+          ...c,
+          streamLayout: {
+            ...layout,
+            camCrop: { ...layout.camCrop },
+            gameCrop: { ...layout.gameCrop },
+          },
+        })),
+      }),
+    })
+    toast('9:16 layout applied to all clips')
+  }, [toast])
+
+  const setInToPlayhead = useCallback(() => {
+    const spans = computeClipSpans(project.clips)
+    const active = spans.find((s) => state.currentTime > s.start + 0.1 && state.currentTime < s.end - 0.2)
+    if (!active) {
+      toast('Scrub inside a clip to trim start')
+      return
+    }
+    const nextTrimStart = active.clip.trimStart + (state.currentTime - active.start) * active.clip.speed
+    dispatch({
+      type: 'UPDATE_PROJECT',
+      updater: (p) => ({
+        ...p,
+        clips: p.clips.map((c) => (c.id === active.clip.id ? { ...c, trimStart: nextTrimStart } : c)),
+      }),
+    })
+    dispatch({ type: 'SET_TIME', time: active.start })
+    toast('Trimmed clip start (In)')
+  }, [project.clips, state.currentTime, toast])
+
+  const setOutToPlayhead = useCallback(() => {
+    const spans = computeClipSpans(project.clips)
+    const active = spans.find((s) => state.currentTime > s.start + 0.2 && state.currentTime < s.end - 0.1)
+    if (!active) {
+      toast('Scrub inside a clip to trim end')
+      return
+    }
+    const nextTrimEnd = active.clip.trimStart + (state.currentTime - active.start) * active.clip.speed
+    dispatch({
+      type: 'UPDATE_PROJECT',
+      updater: (p) => ({
+        ...p,
+        clips: p.clips.map((c) => (c.id === active.clip.id ? { ...c, trimEnd: nextTrimEnd } : c)),
+      }),
+    })
+    toast('Trimmed clip end (Out)')
+  }, [project.clips, state.currentTime, toast])
+
   const setClipTransition = useCallback((clipId: string, transitionIn: TransitionConfig) => {
     dispatch({
       type: 'UPDATE_PROJECT',
@@ -520,6 +576,9 @@ export function useEditorStore() {
     applyFilterToAll,
     applyAdjustmentsToAll,
     resetClipAdjustments,
+    applyLayoutToAll,
+    setInToPlayhead,
+    setOutToPlayhead,
     setClipTransition,
     splitAtPlayhead,
     duplicateClip,

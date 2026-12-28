@@ -5,7 +5,6 @@ import {
   Mic,
   Plus,
   Share,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   Type,
@@ -61,8 +60,8 @@ export function HomeScreen({
           <div className="hero-plus-circle">
             <Plus size={28} strokeWidth={2.5} />
           </div>
-          <h2 className="hero-create-title">New project</h2>
-          <p className="hero-create-sub">Import videos & photos from your iPhone</p>
+          <h2 className="hero-create-title">New stream clip</h2>
+          <p className="hero-create-sub">Turn 16:9 VODs into 9:16 Cam + Game Shorts</p>
         </button>
 
         <div className="home-quick-row">
@@ -76,8 +75,8 @@ export function HomeScreen({
               <Sparkles size={18} />
             </div>
             <div className="quick-tile-text">
-              <span className="quick-tile-title">Demo Reel</span>
-              <span className="quick-tile-desc">3 clips + music</span>
+              <span className="quick-tile-title">Stream Demo</span>
+              <span className="quick-tile-desc">9:16 Cam + Game</span>
             </div>
           </button>
 
@@ -91,7 +90,7 @@ export function HomeScreen({
               <Layers size={18} />
             </div>
             <div className="quick-tile-text">
-              <span className="quick-tile-title">Blank Studio</span>
+              <span className="quick-tile-title">Blank 9:16</span>
               <span className="quick-tile-desc">Start empty</span>
             </div>
           </button>
@@ -99,25 +98,25 @@ export function HomeScreen({
 
         <section>
           <div className="section-header">
-            <h2 className="section-title">Everything included</h2>
-            <span className="section-note">On-device · Private</span>
+            <h2 className="section-title">Built for stream clipping</h2>
+            <span className="section-note">9:16 · On-device</span>
           </div>
           <div className="cap-grid">
             <div className="cap-item">
+              <Layers size={17} />
+              <span>Cam + Game</span>
+            </div>
+            <div className="cap-item">
               <Film size={17} />
-              <span>Trim & Split</span>
+              <span>In/Out & Split</span>
             </div>
             <div className="cap-item">
               <Type size={17} />
-              <span>Text & Stickers</span>
+              <span>Hook Captions</span>
             </div>
             <div className="cap-item">
               <Wand2 size={17} />
-              <span>12 Filters</span>
-            </div>
-            <div className="cap-item">
-              <SlidersHorizontal size={17} />
-              <span>Color Grade</span>
+              <span>Blur & PiP</span>
             </div>
             <div className="cap-item">
               <Mic size={17} />

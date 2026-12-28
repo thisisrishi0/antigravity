@@ -12,6 +12,33 @@ export type TransitionType =
 
 export type FitMode = 'cover' | 'contain'
 
+export type StreamLayoutMode = 'single' | 'split-stack' | 'blur-bg' | 'pip'
+
+export interface CropRegion {
+  /** Normalized horizontal center (0..1) inside the source frame */
+  x: number
+  /** Normalized vertical center (0..1) inside the source frame */
+  y: number
+  /** Zoom multiplier (1.0 = default fit, up to 4.5 for tight facecam crop) */
+  zoom: number
+}
+
+export interface StreamLayoutConfig {
+  mode: StreamLayoutMode
+  /** Fraction of 9:16 canvas height given to the top facecam in split-stack mode (0.25..0.55) */
+  splitRatio: number
+  /** Thin divider line color between cam and gameplay */
+  dividerColor: string
+  /** Source region used for streamer webcam */
+  camCrop: CropRegion
+  /** Source region used for gameplay focus */
+  gameCrop: CropRegion
+  /** Corner placement in PiP mode */
+  pipCorner: 'top-left' | 'top-right'
+  /** Scale of PiP webcam card (0.22..0.46) */
+  pipSize: number
+}
+
 export type TextAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'typewriter'
 
 export type OverlayKind = 'text' | 'sticker'
@@ -63,6 +90,8 @@ export interface VideoClip {
   kenBurns?: boolean // subtle zoom motion for still images
   fadeIn?: number // audio fade in seconds
   fadeOut?: number // audio fade out seconds
+  streamLayout?: StreamLayoutConfig
+  isLandscape?: boolean
 }
 
 export interface AudioClip {
@@ -145,6 +174,7 @@ export interface ProjectMeta {
 
 export type ActiveTool =
   | 'root'
+  | 'layout'
   | 'edit'
   | 'audio'
   | 'text'

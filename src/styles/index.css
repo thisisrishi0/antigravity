@@ -1202,10 +1202,16 @@ button:active:not(:disabled) {
 
 .subpanel-body {
   padding: 12px 14px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.subpanel-body > * {
+  flex-shrink: 0;
 }
 
 /* Horizontal pill/action strip */
@@ -1215,6 +1221,19 @@ button:active:not(:disabled) {
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 2px;
+  flex-shrink: 0;
+}
+
+.layout-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.layout-mode-grid .action-chip {
+  min-width: 0;
+  padding: 8px 4px;
 }
 
 .action-chip {

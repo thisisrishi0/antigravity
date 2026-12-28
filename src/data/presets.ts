@@ -1,7 +1,10 @@
 import type {
   AspectRatioId,
   ColorAdjustments,
+  CropRegion,
   FilterPreset,
+  StreamLayoutConfig,
+  StreamLayoutMode,
   TextAnimation,
   TextStyleConfig,
   TransitionType,
@@ -15,6 +18,47 @@ export const DEFAULT_ADJUSTMENTS: ColorAdjustments = {
   fade: 0,
   vignette: 0,
 }
+
+export const DEFAULT_STREAM_LAYOUT: StreamLayoutConfig = {
+  mode: 'single',
+  splitRatio: 0.36,
+  dividerColor: '#00d4e6',
+  camCrop: { x: 0.16, y: 0.24, zoom: 2.35 },
+  gameCrop: { x: 0.5, y: 0.52, zoom: 1.0 },
+  pipCorner: 'top-right',
+  pipSize: 0.34,
+}
+
+export const STREAM_LAYOUT_OPTIONS: {
+  id: StreamLayoutMode
+  label: string
+  sublabel: string
+}[] = [
+  { id: 'split-stack', label: 'Cam+Game', sublabel: 'Stacked' },
+  { id: 'blur-bg', label: 'Blur BG', sublabel: 'Full HUD' },
+  { id: 'pip', label: 'PiP Cam', sublabel: 'Floating' },
+  { id: 'single', label: 'Full Fill', sublabel: 'Single' },
+]
+
+export const CAM_CORNER_PRESETS: {
+  id: string
+  label: string
+  crop: CropRegion
+}[] = [
+  { id: 'tl', label: 'Top L', crop: { x: 0.16, y: 0.24, zoom: 2.4 } },
+  { id: 'tr', label: 'Top R', crop: { x: 0.84, y: 0.24, zoom: 2.4 } },
+  { id: 'bl', label: 'Bot L', crop: { x: 0.16, y: 0.74, zoom: 2.4 } },
+  { id: 'br', label: 'Bot R', crop: { x: 0.84, y: 0.74, zoom: 2.4 } },
+  { id: 'mid', label: 'Center', crop: { x: 0.5, y: 0.35, zoom: 1.8 } },
+]
+
+export const HOOK_BAR_TEMPLATES: string[] = [
+  'WAIT FOR THE CLUTCH',
+  'NO WAY HE HIT THAT',
+  'CHAT LOST IT HERE',
+  '0.1s LEFT TO WIN',
+  'BEST PLAY ALL STREAM',
+]
 
 export const ASPECT_RATIOS: {
   id: AspectRatioId

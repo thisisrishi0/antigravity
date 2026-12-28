@@ -76,6 +76,54 @@ function buildFilterString(clip: VideoClip): { cssFilter: string; tint?: string;
   }
 }
 
+function drawCropIntoRect(
+  ctx: CanvasRenderingContext2D,
+  media: HTMLVideoElement | HTMLImageElement,
+  mediaW: number,
+  mediaH: number,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+  crop: { x: number; y: number; zoom: number },
+  flipH = false,
+  extraScale = 1
+) {
+  if (!mediaW || !mediaH || dw <= 0 || dh <= 0) return
+  const destRatio = dw / dh
+  const srcRatio = mediaW / mediaH
+  const zoom = Math.max(1, crop.zoom || 1)
+
+  // Compute source rectangle matching destination aspect ratio (cover fill), then zoom in
+  let baseSW = mediaW
+  let baseSH = mediaH
+  if (srcRatio > destRatio) {
+    baseSW = mediaH * destRatio
+  } else {
+    baseSH = mediaW / destRatio
+  }
+  const sW = Math.min(mediaW, baseSW / (zoom * extraScale))
+  const sH = Math.min(mediaH, baseSH / (zoom * extraScale))
+
+  const centerX = Math.max(0, Math.min(1, crop.x)) * mediaW
+  const centerY = Math.max(0, Math.min(1, crop.y)) * mediaH
+  const sx = Math.max(0, Math.min(mediaW - sW, centerX - sW / 2))
+  const sy = Math.max(0, Math.min(mediaH - sH, centerY - sH / 2))
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(dx, dy, dw, dh)
+  ctx.clip()
+  if (flipH) {
+    ctx.translate(dx + dw / 2, dy + dh / 2)
+    ctx.scale(-1, 1)
+    ctx.drawImage(media, sx, sy, sW, sH, -dw / 2, -dh / 2, dw, dh)
+  } else {
+    ctx.drawImage(media, sx, sy, sW, sH, dx, dy, dw, dh)
+  }
+  ctx.restore()
+}
+
 function drawMediaFit(
   ctx: CanvasRenderingContext2D,
   media: HTMLVideoElement | HTMLImageElement,
@@ -89,6 +137,123 @@ function drawMediaFit(
   offsetY = 0
 ) {
   if (!mediaW || !mediaH) return
+
+  const layout = clip.streamLayout
+  const mode = layout?.mode || 'single'
+
+  // 1) Stacked Facecam Top / Gameplay Bottom (classic viral 9:16 streamer clip layout)
+  if (layout && mode === 'split-stack') {
+    const ratio = Math.max(0.24, Math.min(0.56, layout.splitRatio || 0.36))
+    const topH = Math.round(canvasH * ratio)
+    const botH = canvasH - topH
+
+    ctx.save()
+    ctx.translate(offsetX, offsetY)
+
+    // Top: Streamer Facecam crop
+    drawCropIntoRect(ctx, media, mediaW, mediaH, 0, 0, canvasW, topH, layout.camCrop, clip.flipH, extraScale)
+
+    // Bottom: Gameplay focus crop
+    drawCropIntoRect(ctx, media, mediaW, mediaH, 0, topH, canvasW, botH, layout.gameCrop, clip.flipH, extraScale)
+
+    // Crisp divider bar between cam and gameplay
+    if (layout.dividerColor && layout.dividerColor !== 'transparent') {
+      const barH = Math.max(2, Math.round(canvasH * 0.0045))
+      ctx.fillStyle = layout.dividerColor
+      ctx.fillRect(0, topH - Math.floor(barH / 2), canvasW, barH)
+    }
+
+    ctx.restore()
+    return
+  }
+
+  // 2) Blur Background (full 16:9 HUD kept sharp over blurred zoomed self-copy)
+  if (layout && mode === 'blur-bg') {
+    ctx.save()
+    ctx.translate(offsetX, offsetY)
+
+    // Blurred backdrop filling canvas
+    ctx.save()
+    try {
+      ctx.filter = `blur(${Math.round(canvasW * 0.032)}px) brightness(0.58)`
+    } catch {
+      // ignore if blur filter unavailable
+    }
+    drawCropIntoRect(ctx, media, mediaW, mediaH, -24, -24, canvasW + 48, canvasH + 48, { x: 0.5, y: 0.5, zoom: 1.08 }, clip.flipH, 1)
+    ctx.restore()
+
+    // Subtle dark vignette scrim behind centered frame
+    ctx.fillStyle = 'rgba(0,0,0,0.22)'
+    ctx.fillRect(0, 0, canvasW, canvasH)
+
+    // Sharp foreground 16:9 stream centered
+    const fgScale = Math.min(canvasW / mediaW, canvasH / mediaH) * Math.max(1, Math.min(1.6, layout.gameCrop.zoom || 1))
+    const fgW = mediaW * fgScale
+    const fgH = mediaH * fgScale
+    const fgX = (canvasW - fgW) / 2
+    const fgY = Math.max(0, Math.min(canvasH - fgH, canvasH * layout.gameCrop.y - fgH / 2))
+
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.55)'
+    ctx.shadowBlur = 24
+    ctx.fillStyle = '#000'
+    ctx.fillRect(fgX, fgY, fgW, fgH)
+    ctx.restore()
+
+    ctx.drawImage(media, fgX, fgY, fgW, fgH)
+    ctx.restore()
+    return
+  }
+
+  // 3) Picture-in-Picture Corner Cam (full gameplay + floating rounded webcam bubble)
+  if (layout && mode === 'pip') {
+    ctx.save()
+    ctx.translate(offsetX, offsetY)
+
+    drawCropIntoRect(ctx, media, mediaW, mediaH, 0, 0, canvasW, canvasH, layout.gameCrop, clip.flipH, extraScale)
+
+    const pipW = Math.round(canvasW * Math.max(0.24, Math.min(0.46, layout.pipSize || 0.34)))
+    const pipH = Math.round(pipW * 0.78)
+    const pad = Math.round(canvasW * 0.045)
+    const px = layout.pipCorner === 'top-left' ? pad : canvasW - pipW - pad
+    const py = Math.round(canvasH * 0.09)
+    const rad = Math.round(pipW * 0.1)
+
+    ctx.save()
+    ctx.shadowColor = 'rgba(0,0,0,0.55)'
+    ctx.shadowBlur = 20
+    ctx.shadowOffsetY = 6
+    drawRoundedRect(ctx, px, py, pipW, pipH, rad)
+    ctx.fillStyle = '#000000'
+    ctx.fill()
+    ctx.restore()
+
+    ctx.save()
+    drawRoundedRect(ctx, px, py, pipW, pipH, rad)
+    ctx.clip()
+    drawCropIntoRect(ctx, media, mediaW, mediaH, px, py, pipW, pipH, layout.camCrop, clip.flipH, 1)
+    ctx.restore()
+
+    ctx.save()
+    drawRoundedRect(ctx, px, py, pipW, pipH, rad)
+    ctx.strokeStyle = layout.dividerColor || '#00d4e6'
+    ctx.lineWidth = Math.max(2.5, canvasW * 0.006)
+    ctx.stroke()
+    ctx.restore()
+
+    ctx.restore()
+    return
+  }
+
+  // 4) Single crop / classic cover or contain (with optional rotation/flip & gameCrop pan)
+  if (layout && clip.fitMode === 'cover' && (clip.rotation || 0) === 0) {
+    ctx.save()
+    ctx.translate(offsetX, offsetY)
+    drawCropIntoRect(ctx, media, mediaW, mediaH, 0, 0, canvasW, canvasH, layout.gameCrop, clip.flipH, extraScale)
+    ctx.restore()
+    return
+  }
+
   const rotRad = ((clip.rotation || 0) * Math.PI) / 180
   const isRotated90 = Math.abs(clip.rotation % 180) === 90
   const effW = isRotated90 ? mediaH : mediaW

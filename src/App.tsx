@@ -389,6 +389,8 @@ export function App() {
             transitionTargetId={transitionTargetId}
             onSetTool={store.setTool}
             onSplit={store.splitAtPlayhead}
+            onTrimIn={store.setInToPlayhead}
+            onTrimOut={store.setOutToPlayhead}
             onAddMedia={() => triggerMediaPicker(false)}
             onUpdateClip={store.updateClip}
             onDuplicateClip={store.duplicateClip}
@@ -397,6 +399,7 @@ export function App() {
             onApplyFilterToAll={store.applyFilterToAll}
             onApplyAdjustmentsToAll={store.applyAdjustmentsToAll}
             onResetAdjustments={store.resetClipAdjustments}
+            onApplyLayoutToAll={store.applyLayoutToAll}
             onSetTransition={store.setClipTransition}
             onSetAspectRatio={store.setAspectRatio}
             onSetBackgroundColor={store.setBackgroundColor}
